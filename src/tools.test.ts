@@ -99,3 +99,24 @@ describe("goals", () => {
     expect(text).toContain(`goals: ${JSON.stringify(goals)}`);
   });
 });
+
+describe("campaign drafts", () => {
+  it("revises a draft with only the fields that change", async () => {
+    const plan = { content: { title: "New" }, conversionEventName: null };
+    expect(await sentBy("save_campaign_draft", { campaignId: "c1", plan })).toEqual([
+      ["save_campaign", { plan, campaignId: "c1" }],
+    ]);
+  });
+});
+
+describe("save_webhook_connection", () => {
+  it("says the connection is paused and who can enable it", async () => {
+    const api = {
+      callTool: async () => ({ ok: true, data: { name: "CRM", connectionId: "wh1", warnings: ["Careful"] } }),
+    } as unknown as PayghaamClient;
+    const { text } = await callTool(api, "save_webhook_connection", { name: "CRM", url: "https://x.example.com" });
+    expect(text).toMatch(/wh1.*paused/);
+    expect(text).toContain("Warning: Careful");
+    expect(text).toMatch(/admin/);
+  });
+});

@@ -7,6 +7,10 @@
 - Show the API's error message and each problem in a rejected plan, instead of raw JSON.
 - `describe_journey` and the draft tools show a journey's goals, so revising a draft no longer drops them unseen.
 - Document journey goals, campaign goals, and using a saved template in a journey or campaign.
+- Add `save_webhook_connection` and a `webhook` journey step. Connections start paused until an admin enables them. Needs the matching Payghaam API release, as do the next three.
+- `save_campaign_draft` and `propose_campaign` can revise a draft with `campaignId`, changing only what is passed. Add `get_campaign`.
+- An email campaign can be made from a `templateId` alone.
+- `get_email_template` and `describe_journey` return message text in full.
 
 ## 0.5.0
 
