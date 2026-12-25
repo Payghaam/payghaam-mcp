@@ -26,6 +26,7 @@ you never position nodes or wire edges yourself.
     futureOnly?: boolean;           // only enroll going forward, no backfill
   };
   exitOn?: { eventName?: string; segmentId?: string; propertyFilter?: PropertyFilter };
+  goal?: Goal;                      // what counts as success; or goals?: Goal[], not both
   reentry?: { mode: "once" } | { mode: "after"; after: Duration };
   schedule?: { startAt?: string; endAt?: string };   // ISO datetimes
   steps: Step[];
@@ -63,6 +64,33 @@ which is the default:
 \`\`\`json
 { "schedule": { "startAt": "2027-01-01T00:00:00.000Z", "endAt": "2027-02-01T00:00:00.000Z" } }
 \`\`\`
+
+## Goals
+
+A goal says what counts as success, and is reported on the analytics page. Use
+\`exitOn\` for leaving early for any other reason, such as unsubscribing.
+
+\`\`\`ts
+type Goal = (
+  | { eventName: string;              // converted by sending this event
+      propertyFilter?: PropertyFilter;
+      valueProperty?: string }        // numeric event property to sum as revenue
+  | { segmentId: string;              // converted by joining or leaving a segment
+      transition: "enter" | "exit" }
+) & {
+  name?: string;                      // label in analytics, up to 60 characters
+  windowDays?: number;                // whole days after finishing, 0 to 90, default 7
+  exitOnConversion?: boolean;         // remove people who convert; default true
+};
+\`\`\`
+
+\`\`\`json
+{ "goal": { "eventName": "purchase", "valueProperty": "total", "windowDays": 7 } }
+\`\`\`
+
+For several outcomes use \`goals\`, primary first, up to 4 (the project's plan may
+allow fewer). Each must measure something different, and only the first can
+remove people: leave \`exitOnConversion\` off the others.
 
 ## Filtering an event by what it carried
 
@@ -269,6 +297,18 @@ literal string.
 - EMAIL: \`{ "subject": "...", "body": "..." }\`
 - SMS: \`{ "body": "..." }\`
 
+### Using a saved template
+
+- **Email:** add \`"templateId"\` from \`list_email_templates\` to the content. The
+  step sends the template as it is at that moment, so later edits to it apply. A
+  \`subject\` you set on the step wins over the template's. Still give a \`body\`:
+  it is what goes out if the template is deleted.
+- **Push and SMS:** there is no link. Copy the content from
+  \`get_message_template\` into the step; later edits to the template do not
+  reach it.
+- **Email through SendGrid or a webhook** (see the email write mode in
+  \`list_channels\`): use \`"remoteTemplateId"\`, the provider's own template id.
+
 ## Example: recovering users stuck at top-up
 
 \`\`\`json
@@ -394,7 +434,8 @@ the journey's id and a corrected plan — not \`create_journey_draft\` again,
 which would leave the broken one sitting alongside a second draft. It replaces
 the whole plan, not just the part you changed, so call \`describe_journey\`
 first and build the new plan from what it reports rather than guessing at
-what's already there. It only works while the journey is still DRAFT; once a
+what's already there. That includes goals: copy the \`goals\` it lists into the new
+plan, because a goal you leave out is removed. It only works while the journey is still DRAFT; once a
 person activates it, it has run for real people and this refuses rather than
 rewriting it out from under them.
 `;

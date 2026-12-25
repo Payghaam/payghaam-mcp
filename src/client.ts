@@ -52,7 +52,7 @@ export interface JourneySummary {
  *
  * Typed `unknown` rather than modeled field-by-field: the shape mirrors
  * whatever `packages/shared/journey-dsl.ts` accepts on a plan's `entry`,
- * `entryAudience`, `exitOn`, `reentry` and `schedule`, and duplicating that
+ * `entryAudience`, `exitOn`, `goals`, `reentry` and `schedule`, and duplicating that
  * here would drift the moment either side changes. This client passes it
  * straight through to the tool layer, which is where it becomes readable text.
  */
@@ -61,6 +61,7 @@ export interface JourneySettings {
   entryAudience?: unknown;
   reentry?: unknown;
   exitRule?: unknown;
+  goals?: unknown;
   schedule?: unknown;
 }
 
