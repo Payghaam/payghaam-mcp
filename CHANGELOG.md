@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - `login --write` opens the consent screen on **Read and draft**, so a browser sign-in can save journey, campaign and template drafts without an `ek_mcpa_` key. The default sign-in is still read only.
 
