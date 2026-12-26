@@ -258,7 +258,7 @@ async function describeFailure(res: Response): Promise<string> {
     return "Authentication failed (token or key rejected). Run `npx @payghaam/mcp-server login` or create an MCP key in the Payghaam dashboard under Project settings → Code.";
   }
   if (res.status === 403) {
-    return `${detail}\n\nRead tools need a key starting "ek_mcp_"; drafting journeys needs an author key starting "ek_mcpa_". Both are created in the Payghaam dashboard under Project settings → Code. Ask the developer to swap the key — you cannot widen it yourself.`;
+    return `${detail}\n\nRead tools need a key starting "ek_mcp_"; drafting needs an author key starting "ek_mcpa_", or a browser sign-in that allowed drafting (\`npx @payghaam/mcp-server login --write\`). Keys are created in the Payghaam dashboard under Project settings → Code. Ask the developer to change the key or sign in again — you cannot widen it yourself.`;
   }
   return detail || `Request failed with status ${res.status}`;
 }

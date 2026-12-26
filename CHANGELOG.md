@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `login --write` opens the consent screen on **Read and draft**, so a browser sign-in can save journey, campaign and template drafts without an `ek_mcpa_` key. Needs the matching Payghaam API release; the default sign-in is still read only.
+
 ## 0.5.0
 
 - Expanded tool catalog to full Copilot parity (33 tools total).
