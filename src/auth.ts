@@ -1,9 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
+
+export const DEFAULT_API_URL = "https://api.payghaam.com/api";
+
+/** Missing means the hosted API, the only place an early release signed in to. */
+export function normalizeApiUrl(url: string | undefined): string {
+  return (url || DEFAULT_API_URL).replace(/\/+$/, "");
+}
 
 export interface StoredCredentials {
   accessToken: string;
@@ -26,9 +33,10 @@ export function saveCredentials(creds: StoredCredentials): void {
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
-  writeFileSync(getCredentialsPath(), JSON.stringify(creds, null, 2), {
-    mode: 0o600,
-  });
+  // Renamed into place so another process never reads half a file.
+  const temporary = `${getCredentialsPath()}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(creds, null, 2), { mode: 0o600 });
+  renameSync(temporary, getCredentialsPath());
 }
 
 export function clearCredentials(): void {
@@ -42,67 +50,13 @@ export function clearCredentials(): void {
   }
 }
 
-export async function loadCredentials(apiUrl: string): Promise<StoredCredentials | null> {
-  const path = getCredentialsPath();
-  if (!existsSync(path)) return null;
-
-  let creds: StoredCredentials;
+export function readCredentials(): StoredCredentials | null {
   try {
-    const raw = readFileSync(path, "utf-8");
-    creds = JSON.parse(raw) as StoredCredentials;
+    const creds = JSON.parse(readFileSync(getCredentialsPath(), "utf-8")) as StoredCredentials;
+    return creds.accessToken ? creds : null;
   } catch {
     return null;
   }
-
-  // If token is expiring within 60s, refresh if refresh_token is present
-  const now = Date.now();
-  if (creds.expiresAt && creds.expiresAt - now < 60_000 && creds.refreshToken) {
-    try {
-      const refreshed = await refreshAccessToken(apiUrl, creds.refreshToken);
-      if (refreshed) {
-        creds.accessToken = refreshed.access_token;
-        if (refreshed.refresh_token) {
-          creds.refreshToken = refreshed.refresh_token;
-        }
-        if (refreshed.expires_in) {
-          creds.expiresAt = Date.now() + refreshed.expires_in * 1000;
-        }
-        saveCredentials(creds);
-      } else {
-        clearCredentials();
-        return null;
-      }
-    } catch {
-      // If refresh fails, keep current token if not strictly expired yet
-      if (creds.expiresAt && creds.expiresAt <= now) {
-        return null;
-      }
-    }
-  }
-
-  return creds;
-}
-
-async function refreshAccessToken(
-  apiUrl: string,
-  refreshToken: string,
-): Promise<{ access_token: string; refresh_token?: string; expires_in?: number } | null> {
-  const normalized = apiUrl.replace(/\/+$/, "");
-  const res = await fetch(`${normalized}/oauth/token`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({
-      grant_type: "refresh_token",
-      client_id: "payghaam-cli",
-      refresh_token: refreshToken,
-    }),
-  });
-
-  if (!res.ok) return null;
-  return (await res.json()) as { access_token: string; refresh_token?: string; expires_in?: number };
 }
 
 export function generatePkce(): { codeVerifier: string; codeChallenge: string; state: string } {
@@ -113,18 +67,21 @@ export function generatePkce(): { codeVerifier: string; codeChallenge: string; s
 }
 
 function openBrowser(url: string): void {
-  const platform = process.platform;
-  let cmd = "";
-  if (platform === "darwin") {
-    cmd = `open "${url}"`;
-  } else if (platform === "win32") {
-    cmd = `start "" "${url}"`;
-  } else {
-    cmd = `xdg-open "${url}"`;
-  }
-  exec(cmd, () => {
-    // best-effort
+  // Never through a shell: the URL is built from flags and environment.
+  const [command, args]: [string, string[]] =
+    process.platform === "darwin"
+      ? ["open", [url]]
+      : process.platform === "win32"
+        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
+        : ["xdg-open", [url]];
+  execFile(command, args, () => {
+    // Best effort; the URL is printed too.
   });
+}
+
+/** For text from a URL or a response, shown on the local callback page. */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 export interface LoginOptions {
@@ -138,10 +95,7 @@ export interface LoginOptions {
 }
 
 export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
-  const apiUrl = (options.apiUrl || process.env.PAYGHAAM_API_URL || "https://api.payghaam.com/api").replace(
-    /\/+$/,
-    "",
-  );
+  const apiUrl = normalizeApiUrl(options.apiUrl || process.env.PAYGHAAM_API_URL);
 
   // Default dashboard URL: infer localhost:3000 if apiUrl is localhost, else https://payghaam.com
   let defaultDashboard = "https://payghaam.com";
@@ -172,25 +126,25 @@ export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
         const error = callbackUrl.searchParams.get("error");
         const errorDescription = callbackUrl.searchParams.get("error_description");
 
+        // Checked first, and a wrong one is ignored rather than fatal: any page
+        // open in the browser can call this port and must not end the sign-in.
+        if (returnedState !== state) {
+          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(`<html><body><h2>State mismatch</h2><p>This is not the sign-in in progress.</p></body></html>`);
+          return;
+        }
+
         if (error) {
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
           res.end(
             `<html><body style="font-family: system-ui, sans-serif; padding: 40px; text-align: center;">` +
               `<h2 style="color: #ef4444;">Authorization Denied</h2>` +
-              `<p>${errorDescription || error}</p>` +
+              `<p>${escapeHtml(errorDescription || error)}</p>` +
               `<p>You can close this tab and return to your terminal.</p>` +
               `</body></html>`,
           );
           server.close();
           reject(new Error(`OAuth authorization error: ${errorDescription || error}`));
-          return;
-        }
-
-        if (returnedState !== state) {
-          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-          res.end(`<html><body><h2>State mismatch</h2><p>Security validation failed.</p></body></html>`);
-          server.close();
-          reject(new Error("State verification failed: potential CSRF detected."));
           return;
         }
 
@@ -224,7 +178,7 @@ export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
           res.end(
             `<html><body style="font-family: system-ui, sans-serif; padding: 40px; text-align: center;">` +
               `<h2 style="color: #ef4444;">Token Exchange Failed</h2>` +
-              `<p>${body}</p>` +
+              `<p>${escapeHtml(body)}</p>` +
               `</body></html>`,
           );
           server.close();
@@ -255,7 +209,7 @@ export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
           `<html><body style="font-family: system-ui, sans-serif; padding: 40px; text-align: center; background: #0f172a; color: #f8fafc;">` +
             `<div style="max-width: 440px; margin: 0 auto; background: #1e293b; padding: 32px; border-radius: 12px; border: 1px solid #334155;">` +
             `<h2 style="color: #10b981; margin-top: 0;">✓ Connected to Payghaam!</h2>` +
-            `<p style="color: #94a3b8; font-size: 14px;">Your MCP client is now authenticated for project <code style="color: #38bdf8; background: #0f172a; padding: 2px 6px; border-radius: 4px;">${tokenData.project_id}</code>.</p>` +
+            `<p style="color: #94a3b8; font-size: 14px;">Your MCP client is now authenticated for project <code style="color: #38bdf8; background: #0f172a; padding: 2px 6px; border-radius: 4px;">${escapeHtml(tokenData.project_id)}</code>.</p>` +
             `<p style="color: #64748b; font-size: 13px; margin-top: 24px;">You can safely close this browser tab.</p>` +
             `</div>` +
             `</body></html>`,
@@ -307,27 +261,17 @@ export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
   });
 }
 
-export async function runLogoutFlow(options: LoginOptions = {}): Promise<void> {
-  const apiUrl = (options.apiUrl || process.env.PAYGHAAM_API_URL || "https://api.payghaam.com/api").replace(
-    /\/+$/,
-    "",
-  );
-  const path = getCredentialsPath();
-  if (existsSync(path)) {
-    try {
-      const raw = readFileSync(path, "utf-8");
-      const creds = JSON.parse(raw) as StoredCredentials;
-      if (creds.refreshToken) {
-        await fetch(`${apiUrl}/oauth/revoke`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: creds.refreshToken, token_type_hint: "refresh_token" }),
-        }).catch(() => undefined);
-      }
-    } catch {
-      // ignore
-    }
-    clearCredentials();
+export async function runLogoutFlow(): Promise<void> {
+  const creds = readCredentials();
+  if (creds?.refreshToken) {
+    // To the issuer, whatever PAYGHAAM_API_URL says now.
+    await fetch(`${normalizeApiUrl(creds.apiUrl)}/oauth/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: creds.refreshToken, token_type_hint: "refresh_token" }),
+      redirect: "error",
+    }).catch(() => undefined);
   }
+  clearCredentials();
   process.stdout.write("✓ Logged out. Stored credentials removed.\n");
 }

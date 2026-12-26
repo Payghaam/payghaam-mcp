@@ -3,9 +3,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { PayghaamClient } from "./client.js";
 import { registerTools } from "./tools.js";
-import { loadCredentials, runLoginFlow, runLogoutFlow } from "./auth.js";
-
-const DEFAULT_API_URL = "https://api.payghaam.com/api";
+import { DEFAULT_API_URL, readCredentials, runLoginFlow, runLogoutFlow } from "./auth.js";
+import { StoredSession } from "./session.js";
 
 function getArgValue(flag: string): string | undefined {
   const index = process.argv.indexOf(flag);
@@ -26,36 +25,29 @@ async function main(): Promise<void> {
   }
 
   if (cmd === "logout") {
-    const apiUrl = getArgValue("--api-url");
-    await runLogoutFlow({ apiUrl });
+    await runLogoutFlow();
     return;
   }
 
   const baseUrl = process.env.PAYGHAAM_API_URL?.trim() || DEFAULT_API_URL;
   const apiKey = process.env.PAYGHAAM_API_KEY?.trim();
-  let accessToken: string | undefined;
 
-  if (!apiKey) {
-    const creds = await loadCredentials(baseUrl);
-    accessToken = creds?.accessToken;
-  }
-
-  if (!apiKey && !accessToken) {
+  if (!apiKey && !readCredentials()) {
+    // Not fatal. Exiting showed up in the editor as "Connection closed" with no
+    // reason; running, every tool says to sign in, and works once that is done.
     // stderr, not stdout: stdout is the JSON-RPC channel and anything written
     // there that isn't a protocol message breaks the client's parser.
     process.stderr.write(
-      "No Payghaam credentials found.\n\n" +
-        "To authenticate:\n" +
-        "  1. Run `npx @payghaam/mcp-server login` to log in via your browser, OR\n" +
+      "Not signed in to Payghaam yet.\n\n" +
+        "  1. Run `npx -y @payghaam/mcp-server login` to sign in with your browser, OR\n" +
         "  2. Create an MCP key in the Payghaam dashboard under Project settings → Code, " +
         "then set PAYGHAAM_API_KEY in your MCP client config.\n",
     );
-    process.exit(1);
   }
 
   const client = new PayghaamClient({
     apiKey,
-    accessToken,
+    session: apiKey ? undefined : new StoredSession(baseUrl),
     baseUrl,
   });
 
