@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - Renew a browser sign-in while the server is running. Tools used to stop with "Authentication failed" about an hour after the editor started.
 - Several editors can share one sign-in. Renewing at the same time could sign one of them out.
