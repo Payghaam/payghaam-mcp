@@ -180,12 +180,19 @@ describe("payghaam-mcp over stdio", () => {
     for (const draftTool of [
       "create_journey_draft",
       "save_campaign_draft",
-      "save_email_template",
-      "save_message_template",
     ]) {
       expect(byName.get(draftTool), draftTool).toMatchObject({
         readOnlyHint: false,
         destructiveHint: false,
+        idempotentHint: false,
+      });
+    }
+
+    // Given a templateId these replace what was there, so clients should ask.
+    for (const saveTool of ["save_email_template", "save_message_template"]) {
+      expect(byName.get(saveTool), saveTool).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
         idempotentHint: false,
       });
     }

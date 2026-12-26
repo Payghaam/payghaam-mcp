@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fix `list_channels` reporting every channel as Disabled, whatever its real state. It now also reports the email write mode, and its description names only the channels it returns (push, email, SMS).
+- Fix `propose_email_template`, `save_email_template`, `propose_message_template` and `save_message_template`, which the API refused every time. The email tools now take `blocks` instead of `doc`.
+- Show the API's error message and each problem in a rejected plan, instead of raw JSON.
+- `describe_journey` and the draft tools show a journey's goals, so revising a draft no longer drops them unseen.
+- Document journey goals, campaign goals, and using a saved template in a journey or campaign.
+
 ## 0.5.0
 
 - Expanded tool catalog to full Copilot parity (33 tools total).
