@@ -130,6 +130,11 @@ function openBrowser(url: string): void {
 export interface LoginOptions {
   apiUrl?: string;
   dashboardUrl?: string;
+  /**
+   * Preselect "Read and draft" on the consent screen. Only a preselection:
+   * the person still sees the choice and can grant read-only instead.
+   */
+  write?: boolean;
 }
 
 export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
@@ -233,6 +238,7 @@ export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
           expires_in: number;
           refresh_token?: string;
           project_id: string;
+          scope?: string;
         };
 
         // Save credentials locally
@@ -259,6 +265,7 @@ export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
         process.stdout.write(
           `\n✓ Successfully authenticated with Payghaam!\n` +
             `Project: ${tokenData.project_id}\n` +
+            `Access: ${tokenData.scope === "mcp:write" ? "read and draft" : "read only (run \`login --write\` to allow drafting)"}\n` +
             `Credentials saved to: ${getCredentialsPath()}\n\n` +
             `You can now use Claude Desktop or Cursor IDE with zero manual configuration.\n`,
         );
@@ -281,7 +288,8 @@ export async function runLoginFlow(options: LoginOptions = {}): Promise<void> {
         `&response_type=code` +
         `&code_challenge=${encodeURIComponent(codeChallenge)}` +
         `&code_challenge_method=S256` +
-        `&state=${encodeURIComponent(state)}`;
+        `&state=${encodeURIComponent(state)}` +
+        `&scope=${encodeURIComponent(options.write ? "mcp mcp:write" : "mcp")}`;
 
       process.stdout.write(
         `Opening your browser to authorize Payghaam MCP...\n` +

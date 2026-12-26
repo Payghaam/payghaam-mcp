@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   if (cmd === "login") {
     const apiUrl = getArgValue("--api-url");
     const dashboardUrl = getArgValue("--dashboard-url");
-    await runLoginFlow({ apiUrl, dashboardUrl });
+    await runLoginFlow({ apiUrl, dashboardUrl, write: process.argv.includes("--write") });
     return;
   }
 

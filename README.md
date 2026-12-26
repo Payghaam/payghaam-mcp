@@ -22,6 +22,19 @@ npx -y @payghaam/mcp-server login
 
 This opens your browser to authorize your MCP client and select which Payghaam project to connect. Your credentials are securely cached in `~/.payghaam/credentials.json` with automatic token refresh.
 
+The consent screen asks for one of two levels of access:
+
+- **Read only** (default): journeys, campaigns, templates, the event schema, and generating tracking code.
+- **Read and draft**: also saves journeys, campaigns and templates as drafts. Drafts send nothing; going live is still confirmed by a person in the dashboard. Viewers can grant read only.
+
+To have the screen open on **Read and draft**, run:
+
+```bash
+npx -y @payghaam/mcp-server login --write
+```
+
+A sign-in made before drafting was available, or one that chose read only, stays read only. Run `login --write` again to widen it.
+
 #### Cursor
 
 In `.cursor/mcp.json`:

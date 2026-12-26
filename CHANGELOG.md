@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `login --write` opens the consent screen on **Read and draft**, so a browser sign-in can save journey, campaign and template drafts without an `ek_mcpa_` key. The default sign-in is still read only.
+
 ## 0.6.0
 
 - Fix `list_channels` reporting every channel as Disabled, whatever its real state. It now also reports the email write mode, and its description names only the channels it returns (push, email, SMS).
