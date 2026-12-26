@@ -52,7 +52,7 @@ export interface JourneySummary {
  *
  * Typed `unknown` rather than modeled field-by-field: the shape mirrors
  * whatever `packages/shared/journey-dsl.ts` accepts on a plan's `entry`,
- * `entryAudience`, `exitOn`, `reentry` and `schedule`, and duplicating that
+ * `entryAudience`, `exitOn`, `goals`, `reentry` and `schedule`, and duplicating that
  * here would drift the moment either side changes. This client passes it
  * straight through to the tool layer, which is where it becomes readable text.
  */
@@ -61,6 +61,7 @@ export interface JourneySettings {
   entryAudience?: unknown;
   reentry?: unknown;
   exitRule?: unknown;
+  goals?: unknown;
   schedule?: unknown;
 }
 
@@ -239,17 +240,24 @@ async function describeFailure(res: Response): Promise<string> {
   const text = await res.text().catch(() => "");
   let detail = text;
   try {
-    const parsed = JSON.parse(text) as { message?: string | string[]; errors?: string[] };
-    if (parsed.message) {
-      detail = Array.isArray(parsed.message) ? parsed.message.join("; ") : parsed.message;
-    }
+    // Today's envelope is { error: { message, details } }; the flat shape is
+    // what older API releases send.
+    const parsed = JSON.parse(text) as {
+      message?: string | string[];
+      errors?: string[];
+      error?: string | { message?: string; details?: { field: string; messages: string[] }[] };
+    };
+    const envelope = typeof parsed.error === "object" ? parsed.error : undefined;
+    const message = envelope?.message ?? parsed.message;
+    if (message) detail = Array.isArray(message) ? message.join("; ") : message;
     // Plan validation returns a list of specific problems ("steps[1].nudges[0].at:
     // expected a duration like 2d"). They are the whole value of the response —
     // the model that wrote the plan reads them back and fixes it — so they must
     // survive rather than collapse into "Bad Request".
-    if (parsed.errors?.length) {
-      detail = [detail, ...parsed.errors.map((e) => `  - ${e}`)].join("\n");
-    }
+    const problems = envelope?.details
+      ? envelope.details.flatMap((d) => d.messages.map((m) => (d.field ? `${d.field}: ${m}` : m)))
+      : (parsed.errors ?? []);
+    if (problems.length) detail = [detail, ...problems.map((e) => `  - ${e}`)].join("\n");
   } catch {
     // Not JSON; the raw body is the best we have.
   }
