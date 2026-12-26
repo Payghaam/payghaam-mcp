@@ -8,6 +8,7 @@ import {
   type PayghaamClient,
   type Platform,
 } from "./client.js";
+import { SessionError } from "./session.js";
 import { PLAN_SCHEMA_DOC } from "./plan-schema.js";
 
 const PLATFORMS = ["FLUTTER", "ANDROID", "IOS", "REACT_NATIVE", "WEB"] as const;
@@ -1067,7 +1068,9 @@ async function run(fn: () => Promise<string>): Promise<ToolResult> {
     return { content: [{ type: "text", text: await fn() }] };
   } catch (err) {
     const message =
-      err instanceof PayghaamApiError ? err.message : `Unexpected failure: ${String(err)}`;
+      err instanceof PayghaamApiError || err instanceof SessionError
+        ? err.message
+        : `Unexpected failure: ${String(err)}`;
     return { content: [{ type: "text", text: message }], isError: true };
   }
 }

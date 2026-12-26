@@ -64,6 +64,7 @@ async function login(args: string[], grantedScope: string) {
     });
     let output = "";
     let authorizeUrl: URL | undefined;
+    let forgedReply: { status: number; body: string } | undefined;
     child.stdout.on("data", (chunk: Buffer) => {
       output += chunk.toString();
       const match = /(http\S+\/oauth\/authorize\S+)\s/.exec(output);
@@ -72,14 +73,22 @@ async function login(args: string[], grantedScope: string) {
         const callback = new URL(authorizeUrl.searchParams.get("redirect_uri") ?? "");
         callback.searchParams.set("code", "code");
         callback.searchParams.set("state", authorizeUrl.searchParams.get("state") ?? "");
-        void fetch(callback, { headers: { Connection: "close" } });
+        // What another open page could send while the person is deciding.
+        const forged = new URL(callback.origin + callback.pathname);
+        forged.searchParams.set("error", "<script>alert(1)</script>");
+        forged.searchParams.set("state", "guess");
+        void fetch(forged, { headers: { Connection: "close" } })
+          .then(async (res) => {
+            forgedReply = { status: res.status, body: await res.text() };
+          })
+          .then(() => fetch(callback, { headers: { Connection: "close" } }));
       }
     });
     const exitCode = await new Promise<number | null>((resolve) => child.on("close", resolve));
     const saved = JSON.parse(readFileSync(join(home, ".payghaam", "credentials.json"), "utf8")) as {
       accessToken: string;
     };
-    return { exitCode, output, scope: authorizeUrl?.searchParams.get("scope"), saved };
+    return { exitCode, output, scope: authorizeUrl?.searchParams.get("scope"), saved, forgedReply };
   } finally {
     api.close();
     rmSync(home, { recursive: true, force: true });
@@ -93,6 +102,13 @@ describe("login", () => {
     expect(result.scope).toBe("mcp");
     expect(result.output).toContain("Access: read only");
     expect(result.saved.accessToken).toBe("token");
+  });
+
+  it("ignores a callback that is not from this sign-in", async () => {
+    const result = await login([], "mcp");
+    expect(result.forgedReply?.status).toBe(400);
+    expect(result.forgedReply?.body).not.toContain("<script>");
+    expect(result.exitCode).toBe(0);
   });
 
   it("asks for drafting with --write", async () => {

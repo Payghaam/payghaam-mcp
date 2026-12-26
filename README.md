@@ -20,7 +20,9 @@ Run the login command in your terminal:
 npx -y @payghaam/mcp-server login
 ```
 
-This opens your browser to authorize your MCP client and select which Payghaam project to connect. Your credentials are securely cached in `~/.payghaam/credentials.json` with automatic token refresh.
+This opens your browser to authorize your MCP client and select which Payghaam project to connect. Your credentials are saved in `~/.payghaam/credentials.json` and renewed automatically while your editor runs. You can sign in before or after starting the editor; no restart is needed.
+
+A sign-in is only sent to the Payghaam API it came from. If you change `PAYGHAAM_API_URL`, sign in again with `login --api-url <address>`.
 
 The consent screen asks for one of two levels of access:
 
@@ -103,7 +105,7 @@ claude mcp add payghaam --env PAYGHAAM_API_KEY=ek_mcp_... -- npx -y @payghaam/mc
 
 | Variable | Required | Default |
 | --- | --- | --- |
-| `PAYGHAAM_API_KEY` | yes | — |
+| `PAYGHAAM_API_KEY` | only without a browser sign-in | — |
 | `PAYGHAAM_API_URL` | no | `https://api.payghaam.com/api` |
 
 ## Tools

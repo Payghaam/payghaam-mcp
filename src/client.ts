@@ -8,8 +8,15 @@
 
 export interface ClientOptions {
   apiKey?: string;
-  accessToken?: string;
+  /** Used when there is no key. */
+  session?: TokenSource;
   baseUrl: string;
+}
+
+/** A browser sign-in, which can replace a token the API has stopped accepting. */
+export interface TokenSource {
+  accessToken(): Promise<string>;
+  renew(rejected: string): Promise<string>;
 }
 
 export interface EventReadiness {
@@ -112,15 +119,15 @@ export class PayghaamApiError extends Error {
 
 export class PayghaamClient {
   private readonly apiKey?: string;
-  private readonly accessToken?: string;
+  private readonly session?: TokenSource;
   private readonly baseUrl: string;
 
   constructor(options: ClientOptions) {
-    if (!options.apiKey && !options.accessToken) {
-      throw new Error("PayghaamClient requires either an apiKey or an accessToken.");
+    if (!options.apiKey && !options.session) {
+      throw new Error("PayghaamClient requires either an apiKey or a session.");
     }
     this.apiKey = options.apiKey;
-    this.accessToken = options.accessToken;
+    this.session = options.session;
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
   }
 
@@ -198,23 +205,39 @@ export class PayghaamClient {
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-    };
-    if (this.accessToken) {
-      headers["Authorization"] = `Bearer ${this.accessToken}`;
-    } else if (this.apiKey) {
-      headers["x-api-key"] = this.apiKey;
-    }
-    if (body) {
-      headers["Content-Type"] = "application/json";
+    let res: Response;
+    if (this.apiKey || !this.session) {
+      res = await this.send(method, path, body, { "x-api-key": this.apiKey ?? "" });
+    } else {
+      const token = await this.session.accessToken();
+      res = await this.send(method, path, body, { Authorization: `Bearer ${token}` });
+      if (res.status === 401) {
+        // Refused before the request ran, so repeating it is safe for writes too.
+        const renewed = await this.session.renew(token);
+        res = await this.send(method, path, body, { Authorization: `Bearer ${renewed}` });
+      }
     }
 
-    let res: Response;
+    if (!res.ok) {
+      throw new PayghaamApiError(res.status, await describeFailure(res));
+    }
+    return (await res.json()) as T;
+  }
+
+  private async send(
+    method: string,
+    path: string,
+    body: unknown,
+    auth: Record<string, string>,
+  ): Promise<Response> {
     try {
-      res = await fetch(`${this.baseUrl}${path}`, {
+      return await fetch(`${this.baseUrl}${path}`, {
         method,
-        headers,
+        headers: {
+          Accept: "application/json",
+          ...auth,
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch (err) {
@@ -223,11 +246,6 @@ export class PayghaamClient {
         `Could not reach ${this.baseUrl}. Check PAYGHAAM_API_URL and your network. (${String(err)})`,
       );
     }
-
-    if (!res.ok) {
-      throw new PayghaamApiError(res.status, await describeFailure(res));
-    }
-    return (await res.json()) as T;
   }
 }
 

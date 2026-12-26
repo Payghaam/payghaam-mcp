@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Renew a browser sign-in while the server is running. Tools used to stop with "Authentication failed" about an hour after the editor started.
+- Several editors can share one sign-in. Renewing at the same time could sign one of them out.
+- A failed renewal no longer removes the saved sign-in.
+- Start without credentials instead of exiting, which editors showed as "Connection closed". Tools say how to sign in, and work once you have, without a restart.
+- Send a saved sign-in only to the API it came from. After changing `PAYGHAAM_API_URL`, run `login --api-url <address>`.
+- `logout` always revokes the sign-in with the API it came from, so it no longer takes `--api-url`.
+- Harden the local page and browser launch used by `login`.
+
 ## 0.7.0
 
 - `login --write` opens the consent screen on **Read and draft**, so a browser sign-in can save journey, campaign and template drafts without an `ek_mcpa_` key. The default sign-in is still read only.
