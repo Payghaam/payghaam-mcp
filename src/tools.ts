@@ -65,11 +65,11 @@ const EDIT_DRAFT = {
 } as const;
 
 /**
- * Creates, or overwrites when given a templateId. Destructive because of the
- * second case: the previous copy is gone, and a journey linked to an email
- * template sends the new one from its next message.
+ * Creates, or overwrites when given an existing id. Destructive because of the
+ * second case: the previous copy is gone, and for an email template a journey
+ * linked to it sends the new one from its next message.
  */
-const SAVE_TEMPLATE = {
+const SAVE_OR_REPLACE = {
   readOnlyHint: false,
   destructiveHint: true,
   idempotentHint: false,
@@ -148,18 +148,26 @@ function templateArgs({ templateId, ...plan }: { templateId?: string } & Record<
 /** Fields are spelled out because an agent cannot use a goal it is never told about. */
 const CAMPAIGN_PLAN = z
   .object({
-    name: z.string(),
-    channel: z.enum(["PUSH", "EMAIL", "SMS"]),
+    name: z.string().optional().describe("Required for a new campaign"),
+    channel: z.enum(["PUSH", "EMAIL", "SMS"]).optional().describe("Required for a new campaign"),
     content: z
       .record(z.unknown())
+      .optional()
       .describe(
-        "body is always required. PUSH also needs title; EMAIL needs subject. EMAIL further depends on list_channels' email write mode: design needs html, and a templateId may be added so the current version of that email template is sent in its place (templateId without html is refused); sendgrid or webhook needs remoteTemplateId, the provider's own template id. To use a push or SMS template, copy its content from get_message_template.",
+        "Required for a new campaign. PUSH: title and body. SMS: body. EMAIL depends on list_channels' email write mode: for design, a templateId from list_email_templates is enough, and a subject you add wins over the template's; for sendgrid or webhook, give subject, body and remoteTemplateId, the provider's own template id. To use a push or SMS template, copy its content from get_message_template.",
       ),
     audience: z
       .record(z.unknown())
-      .describe("{ all: true }, or { segmentId } from list_segments, or { subscriberIds: [...] }"),
+      .optional()
+      .describe("Required for a new campaign. { all: true }, or { segmentId } from list_segments, or { subscriberIds: [...] }"),
+    variants: z
+      .array(z.record(z.unknown()))
+      .nullable()
+      .optional()
+      .describe("A/B test: two or more of { id, name, weight, content }, weights adding up to 100. When revising, pass the whole list and keep each existing id"),
     conversionEventName: z
       .string()
+      .nullable()
       .optional()
       .describe("The campaign's goal: the event that counts as converting, from list_event_names"),
     conversionWindowHours: z
@@ -172,6 +180,17 @@ const CAMPAIGN_PLAN = z
       .describe("Numeric property of the goal event to sum as revenue, e.g. total"),
   })
   .passthrough();
+
+const CAMPAIGN_EDIT_ID = z
+  .string()
+  .optional()
+  .describe(
+    "Omit for a new campaign. Pass a draft's id to revise it: whatever the plan leaves out keeps its current value, and null removes a content field, the variants or conversionEventName",
+  );
+
+function campaignArgs({ campaignId, plan }: { campaignId?: string; plan: unknown }) {
+  return { plan, ...(campaignId ? { campaignId } : {}) };
+}
 
 /**
  * Register everything the agent can do.
@@ -545,9 +564,42 @@ export function registerTools(server: McpServer, client: PayghaamClient): void {
     async () =>
       run(async () => {
         const data = await callToolOrThrow(client, "list_webhook_connections");
-        const connections = (data.connections ?? []) as Array<{ id: string; name: string; method: string; url: string }>;
+        const connections = (data.connections ?? []) as Array<{ id: string; name: string; method: string; url: string; enabled?: boolean }>;
         if (!connections.length) return "No webhook connections configured.";
-        return connections.map((c) => `- ${c.name} (${c.method} ${c.url}) [id: ${c.id}]`).join("\n");
+        return connections
+          .map((c) => `- ${c.name} (${c.method} ${c.url}) [id: ${c.id}]${c.enabled === false ? " — paused" : ""}`)
+          .join("\n");
+      }),
+  );
+
+  server.registerTool(
+    "save_webhook_connection",
+    {
+      title: "Create a webhook connection",
+      description:
+        "Create a webhook connection that journeys can call from a webhook step. It is created paused and sends nothing until an admin enables it on the Webhooks page in the dashboard, where they also add any secret headers. Never ask for or pass a credential. Confirm the address with the user first. Needs a browser sign-in with write access by a project admin; API keys are refused. Cannot change an existing connection.",
+      inputSchema: {
+        name: z.string().describe("Short name shown in the dashboard"),
+        url: z.string().describe("https address, with no username, password or token in it"),
+        method: z.enum(["POST", "PUT", "PATCH", "GET", "DELETE"]).optional().describe("Default POST"),
+        bodyTemplate: z
+          .string()
+          .optional()
+          .describe(
+            'JSON body. Pipe values through json and do not quote them: {"id": {{ externalId | json }}, "plan": {{ tag.plan | json }}, "total": {{ event.total | json }}}',
+          ),
+      },
+      annotations: DRAFT,
+    },
+    async (args) =>
+      run(async () => {
+        const data = await callToolOrThrow(client, "save_webhook_connection", args);
+        const warnings = (data.warnings ?? []) as string[];
+        return [
+          `Created webhook connection "${data.name}" (id: ${data.connectionId}). It is paused.`,
+          ...warnings.map((w) => `Warning: ${w}`),
+          "Tell the user that an admin has to add any secret headers and enable it on the Webhooks page before it sends anything.",
+        ].join("\n");
       }),
   );
 
@@ -592,6 +644,22 @@ export function registerTools(server: McpServer, client: PayghaamClient): void {
   );
 
   server.registerTool(
+    "get_campaign",
+    {
+      title: "Get campaign detail",
+      description:
+        "One campaign's channel, content, goal and audience. Call this before revising a draft with save_campaign_draft.",
+      inputSchema: { campaignId: z.string().describe("From list_campaigns") },
+      annotations: READS,
+    },
+    async ({ campaignId }) =>
+      run(async () => {
+        const data = await callToolOrThrow(client, "get_campaign", { campaignId });
+        return JSON.stringify(data, null, 2);
+      }),
+  );
+
+  server.registerTool(
     "get_campaign_analytics",
     {
       title: "Get campaign analytics",
@@ -612,15 +680,16 @@ export function registerTools(server: McpServer, client: PayghaamClient): void {
     "propose_campaign",
     {
       title: "Preview / propose a one-shot campaign",
-      description: "Preview a one-shot campaign without saving. Checks channels and reports audience size.",
+      description: "Preview a one-shot campaign, or changes to a draft, without saving. Checks channels and reports audience size.",
       inputSchema: {
         plan: CAMPAIGN_PLAN,
+        campaignId: CAMPAIGN_EDIT_ID,
       },
       annotations: READS,
     },
-    async ({ plan }) =>
+    async (args) =>
       run(async () => {
-        const data = await callToolOrThrow(client, "propose_campaign", { plan });
+        const data = await callToolOrThrow(client, "propose_campaign", campaignArgs(args));
         return JSON.stringify(data, null, 2);
       }),
   );
@@ -629,15 +698,16 @@ export function registerTools(server: McpServer, client: PayghaamClient): void {
     "save_campaign_draft",
     {
       title: "Save a campaign as DRAFT",
-      description: "Save a campaign as DRAFT. It sends nothing. Sending is confirmed in dashboard. Requires an author key (ek_mcpa_) or REST key.",
+      description: "Save a new campaign as DRAFT, or revise a draft by passing campaignId. It sends nothing. Sending is confirmed in dashboard. Requires write access.",
       inputSchema: {
         plan: CAMPAIGN_PLAN,
+        campaignId: CAMPAIGN_EDIT_ID,
       },
-      annotations: DRAFT,
+      annotations: SAVE_OR_REPLACE,
     },
-    async ({ plan }) =>
+    async (args) =>
       run(async () => {
-        const data = await callToolOrThrow(client, "save_campaign", { plan });
+        const data = await callToolOrThrow(client, "save_campaign", campaignArgs(args));
         return `Campaign draft saved: ID ${data.campaignId} (status: ${data.status})`;
       }),
   );
@@ -665,7 +735,7 @@ export function registerTools(server: McpServer, client: PayghaamClient): void {
     "get_email_template",
     {
       title: "Get email template detail",
-      description: "An email template's name, subject and block outline. Long text in the outline is cut short, so do not save it back as the full copy: ask the user for the original wording.",
+      description: "An email template's name, subject and blocks with their full text. Colours, spacing and block types other than those save_email_template takes are not described, so replacing a template designed in the dashboard loses them: tell the user first.",
       inputSchema: {
         templateId: z.string().describe("The template ID from list_email_templates"),
       },
@@ -699,7 +769,7 @@ export function registerTools(server: McpServer, client: PayghaamClient): void {
       title: "Save an email template",
       description: "Create an email template, or replace one by passing templateId. Replacing swaps the whole template, and live journeys linked to it send the new version, so confirm with the user first. Only for projects whose email write mode is design. Requires write access.",
       inputSchema: EMAIL_TEMPLATE_INPUT,
-      annotations: SAVE_TEMPLATE,
+      annotations: SAVE_OR_REPLACE,
     },
     async (args) =>
       run(async () => {
@@ -767,7 +837,7 @@ export function registerTools(server: McpServer, client: PayghaamClient): void {
       title: "Save a push/SMS message template",
       description: "Create a push/SMS message template, or replace one by passing templateId. Messages that already copied its content do not change. Requires write access.",
       inputSchema: MESSAGE_TEMPLATE_INPUT,
-      annotations: SAVE_TEMPLATE,
+      annotations: SAVE_OR_REPLACE,
     },
     async (args) =>
       run(async () => {

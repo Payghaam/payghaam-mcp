@@ -85,6 +85,7 @@ describe("payghaam-mcp over stdio", () => {
       "describe_journey",
       "explain_delivery",
       "generate_event_constants",
+      "get_campaign",
       "get_campaign_analytics",
       "get_email_template",
       "get_message_template",
@@ -112,6 +113,7 @@ describe("payghaam-mcp over stdio", () => {
       "save_campaign_draft",
       "save_email_template",
       "save_message_template",
+      "save_webhook_connection",
       "update_journey_draft",
     ]);
   }, 15_000);
@@ -179,7 +181,7 @@ describe("payghaam-mcp over stdio", () => {
     // claim idempotency and invite a silent retry.
     for (const draftTool of [
       "create_journey_draft",
-      "save_campaign_draft",
+      "save_webhook_connection",
     ]) {
       expect(byName.get(draftTool), draftTool).toMatchObject({
         readOnlyHint: false,
@@ -188,8 +190,8 @@ describe("payghaam-mcp over stdio", () => {
       });
     }
 
-    // Given a templateId these replace what was there, so clients should ask.
-    for (const saveTool of ["save_email_template", "save_message_template"]) {
+    // Given an existing id these replace what was there, so clients should ask.
+    for (const saveTool of ["save_campaign_draft", "save_email_template", "save_message_template"]) {
       expect(byName.get(saveTool), saveTool).toMatchObject({
         readOnlyHint: false,
         destructiveHint: true,

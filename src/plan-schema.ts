@@ -289,6 +289,23 @@ also true for a user who was never sent it.
 \`"{{ event.country }}"\` stores the triggering event's actual property, not the
 literal string.
 
+**webhook** — call an outside system through a saved connection.
+
+\`\`\`ts
+{
+  kind: "webhook";
+  connectionId: string;       // from list_webhook_connections; never a URL
+  body?: string;              // JSON with Liquid; omit to use the connection's own
+  label?: string;
+}
+\`\`\`
+
+In \`body\`, pipe values through \`json\` and do not quote them:
+\`{"id": {{ externalId | json }}, "total": {{ event.total | json }}}\`. If the
+project has no connection yet, \`save_webhook_connection\` creates one, paused.
+The step fails for everyone who reaches it until an admin enables the
+connection, so say so when you hand the draft over.
+
 **exit** — \`{ kind: "exit"; label?: string }\`
 
 ## Content by channel
